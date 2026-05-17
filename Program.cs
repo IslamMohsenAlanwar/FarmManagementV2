@@ -96,16 +96,19 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 app.UseCors("AllowAll");
 
 // Swagger
-app.UseSwagger();
-
-app.UseSwaggerUI(c =>
+if (app.Environment.IsDevelopment())
 {
-    c.SwaggerEndpoint(
-        "/swagger/v1/swagger.json",
-        "Farm Management API V1");
+    app.UseSwagger();
 
-    c.RoutePrefix = "swagger";
-});
+    app.UseSwaggerUI(c =>
+    {
+        c.SwaggerEndpoint(
+            "/swagger/v1/swagger.json",
+            "Farm Management API V1");
+
+        c.RoutePrefix = "swagger";
+    });
+}
 
 // HTTPS
 // app.UseHttpsRedirection();
