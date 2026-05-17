@@ -20,18 +20,9 @@ builder.Services.AddDbContext<FarmDbContext>(options =>
 builder.Services.AddScoped<EvaluationService>();
 builder.Services.AddScoped<BonusService>();
 
-builder.Services.AddScoped<
-    IEggProductionReportExportService,
-    EggProductionReportExportService>();
-
-builder.Services.AddScoped<
-IFeedConsumptionReportExportService,
-FeedConsumptionReportExportService>();
-
-
-builder.Services.AddScoped<
-    IDailyRecordExportService,
-    DailyRecordExportService>();
+builder.Services.AddScoped<IEggProductionReportExportService, EggProductionReportExportService>();
+builder.Services.AddScoped<IFeedConsumptionReportExportService, FeedConsumptionReportExportService>();
+builder.Services.AddScoped<IDailyRecordExportService, DailyRecordExportService>();
 
 // =====================================================
 // Controllers + JSON
@@ -59,11 +50,10 @@ builder.Services.AddCors(options =>
 });
 
 // =====================================================
-// Swagger
+// Swagger (REMOVED بالكامل)
 // =====================================================
-
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+// builder.Services.AddEndpointsApiExplorer();
+// builder.Services.AddSwaggerGen();
 
 // =====================================================
 // QuestPDF License
@@ -92,26 +82,7 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 // Middleware
 // =====================================================
 
-// CORS
 app.UseCors("AllowAll");
-
-// Swagger
-if (app.Environment.IsDevelopment())
-{
-    app.UseSwagger();
-
-    app.UseSwaggerUI(c =>
-    {
-        c.SwaggerEndpoint(
-            "/swagger/v1/swagger.json",
-            "Farm Management API V1");
-
-        c.RoutePrefix = "swagger";
-    });
-}
-
-// HTTPS
-// app.UseHttpsRedirection();
 
 app.UseAuthorization();
 
