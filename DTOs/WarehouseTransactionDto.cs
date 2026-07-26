@@ -13,7 +13,7 @@ namespace FarmManagement.API.DTOs
         public string ItemName { get; set; } = string.Empty;
 
         public decimal Quantity { get; set; }
-        public decimal PricePerTon { get; set; }
+        public decimal PricePerKg { get; set; }
         public decimal TotalPrice { get; set; }
 
         public DateTime Date { get; set; }

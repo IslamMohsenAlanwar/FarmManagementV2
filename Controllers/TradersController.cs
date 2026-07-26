@@ -278,7 +278,7 @@ namespace FarmManagement.API.Controllers
                     {
                         ItemName = x.Item.Name,
                         Quantity = x.Quantity,
-                        PricePerUnit = x.PricePerTon
+                        PricePerUnit = x.PricePerKg
                     }).ToList()
                 })
                 .ToList();

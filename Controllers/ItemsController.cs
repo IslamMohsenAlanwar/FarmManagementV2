@@ -17,7 +17,7 @@ namespace FarmManagement.API.Controllers
             _context = context;
         }
 
-        // ================= GET ALL =================[HttpGet]
+        // ================= GET ALL =================
         [HttpGet]
         public async Task<ActionResult> GetItems(
             int? itemType = null,
@@ -43,7 +43,7 @@ namespace FarmManagement.API.Controllers
                 {
                     Id = i.Id,
                     Name = i.Name,
-                    PricePerTon = i.PricePerTon,
+                    PricePerKg = i.PricePerKg,
                     ItemType = i.ItemType
                 })
                 .ToListAsync();
@@ -60,13 +60,15 @@ namespace FarmManagement.API.Controllers
         public async Task<ActionResult<ItemDto>> GetItem(int id)
         {
             var item = await _context.Items.FindAsync(id);
-            if (item == null) return NotFound();
+
+            if (item == null)
+                return NotFound();
 
             return new ItemDto
             {
                 Id = item.Id,
                 Name = item.Name,
-                PricePerTon = item.PricePerTon,
+                PricePerKg = item.PricePerKg,
                 ItemType = item.ItemType
             };
         }
@@ -78,21 +80,23 @@ namespace FarmManagement.API.Controllers
             var item = new Item
             {
                 Name = dto.Name,
-                PricePerTon = dto.PricePerTon,
+                PricePerKg = dto.PricePerKg,
                 ItemType = dto.ItemType
             };
 
             _context.Items.Add(item);
             await _context.SaveChangesAsync();
 
-
-            return CreatedAtAction(nameof(GetItem), new { id = item.Id }, new ItemDto
-            {
-                Id = item.Id,
-                Name = item.Name,
-                PricePerTon = item.PricePerTon,
-                ItemType = item.ItemType
-            });
+            return CreatedAtAction(
+                nameof(GetItem),
+                new { id = item.Id },
+                new ItemDto
+                {
+                    Id = item.Id,
+                    Name = item.Name,
+                    PricePerKg = item.PricePerKg,
+                    ItemType = item.ItemType
+                });
         }
 
         // ================= PUT =================
@@ -100,13 +104,16 @@ namespace FarmManagement.API.Controllers
         public async Task<IActionResult> UpdateItem(int id, ItemUpdateDto dto)
         {
             var item = await _context.Items.FindAsync(id);
-            if (item == null) return NotFound();
+
+            if (item == null)
+                return NotFound();
 
             item.Name = dto.Name;
-            item.PricePerTon = dto.PricePerTon;
+            item.PricePerKg = dto.PricePerKg;
             item.ItemType = dto.ItemType;
 
             await _context.SaveChangesAsync();
+
             return NoContent();
         }
 
@@ -117,9 +124,13 @@ namespace FarmManagement.API.Controllers
             var item = await _context.Items.FindAsync(id);
 
             if (item == null)
-                return NotFound(new { message = "الصنف غير موجود." });
+            {
+                return NotFound(new
+                {
+                    message = "الصنف غير موجود."
+                });
+            }
 
-            //  التحقق هل الصنف مستخدم في المخزن
             var usedInWarehouse = await _context.WarehouseItems
                 .AnyAsync(w => w.ItemId == id);
 
@@ -138,7 +149,7 @@ namespace FarmManagement.API.Controllers
             return Ok(new
             {
                 message = "تم حذف الصنف بنجاح.",
-                id = id
+                id
             });
         }
     }

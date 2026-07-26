@@ -127,7 +127,7 @@ namespace FarmManagement.API.Controllers
                 {
                     Name = warehouseItemName,
                     ItemType = ItemType.FeedMix,
-                    PricePerTon = totalPrice / totalWeight,
+                    PricePerKg = totalPrice / totalWeight,
                     FeedTypeId = dto.FeedTypeId
                     
                 };

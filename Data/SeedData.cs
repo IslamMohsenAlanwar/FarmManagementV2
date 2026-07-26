@@ -66,7 +66,7 @@ namespace FarmManagement.API
                 var item1 = new Item
                 {
                     Name = "بيض",
-                    PricePerTon = 100,
+                    PricePerKg = 100,
                     ItemType = ItemType.Egg
                 };
 
@@ -108,7 +108,7 @@ namespace FarmManagement.API
                     WarehouseId = warehouse.Id,
                     ItemId = i.Id,
                     Quantity = 100,
-                    PricePerUnit = i.PricePerTon,
+                    PricePerUnit = i.PricePerKg,
                     Withdrawn = 0
                 }).ToList();
 

@@ -16,7 +16,7 @@ namespace FarmManagement.API.Models
 
         public decimal Quantity { get; set; }
 
-        public decimal PricePerTon { get; set; } 
+        public decimal PricePerKg { get; set; } 
         public decimal TotalPrice { get; set; }
         public decimal PaidAmount { get; set; } 
 

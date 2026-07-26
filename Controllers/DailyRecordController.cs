@@ -85,8 +85,8 @@ namespace FarmManagement.API.Controllers
                     {
                         ItemId = f.ItemId,
                         ItemName = f.Item?.Name ?? "غير محدد",
-                        Quantity = f.Quantity,
-                        Cost = f.Cost
+                        Quantity = Math.Round(f.Quantity, 3),
+                        Cost = Math.Round(f.Cost, 2)
                     }).ToList(),
                     MedicineConsumptions = d.MedicineConsumptions.Select(m => new MedicineConsumptionDto
                     {
@@ -187,6 +187,11 @@ namespace FarmManagement.API.Controllers
 
             foreach (var feedDto in dto.FeedConsumptions)
             {
+                if (feedDto.Quantity <= 0)
+                {
+                    return BadRequest("يجب أن تكون كمية العلف أكبر من صفر.");
+                }
+
                 var warehouseItem = await _context.WarehouseItems
                     .Include(w => w.Item)
                     .FirstOrDefaultAsync(w =>
@@ -194,33 +199,62 @@ namespace FarmManagement.API.Controllers
                         w.WarehouseId == dto.WarehouseId);
 
                 if (warehouseItem == null)
-                    return BadRequest($"Item {feedDto.ItemId} not found in this warehouse.");
+                {
+                    return BadRequest(
+                        $"الصنف رقم {feedDto.ItemId} غير موجود في المخزن المحدد."
+                    );
+                }
+
+                if (warehouseItem.Item.ItemType != ItemType.FeedMix &&
+                    warehouseItem.Item.ItemType != ItemType.ReadyFeed)
+                {
+                    return BadRequest(
+                        $"الصنف {warehouseItem.Item.Name} ليس خلطة علف أو علفًا جاهزًا."
+                    );
+                }
 
                 if (warehouseItem.Quantity < feedDto.Quantity)
-                    return BadRequest($"لا يوجد مخزون كافٍ من هذا الصنف {warehouseItem.Item.Name}");
-
-                warehouseItem.Quantity -= feedDto.Quantity;
-                warehouseItem.Withdrawn += feedDto.Quantity;
+                {
+                    return BadRequest(
+                        $"لا يوجد مخزون كافٍ من الصنف {warehouseItem.Item.Name}."
+                    );
+                }
 
                 if (warehouseItem.Item.ItemType == ItemType.FeedMix)
                 {
-                    var remaining = feedDto.Quantity;
-
                     var feedMixes = await _context.FeedMixes
-                        .Where(fm => fm.WarehouseId == dto.WarehouseId &&
-                                     fm.FeedTypeId == warehouseItem.Item.FeedTypeId &&  // ← هنشرح ده تحت
-                                     fm.Quantity > 0)
+                        .Where(fm =>
+                            fm.WarehouseId == dto.WarehouseId &&
+                            fm.FeedTypeId == warehouseItem.Item.FeedTypeId &&
+                            fm.Quantity > 0)
                         .OrderBy(fm => fm.Id)
                         .ToListAsync();
 
-                    foreach (var fm in feedMixes)
+                    var availableFeedMixQuantity = feedMixes.Sum(fm => fm.Quantity);
+
+                    if (availableFeedMixQuantity < feedDto.Quantity)
                     {
-                        if (remaining <= 0) break;
-                        var take = Math.Min(fm.Quantity, remaining);
-                        fm.Quantity -= take;
-                        remaining -= take;
+                        return BadRequest(
+                            $"كمية الخلطة المتاحة من {warehouseItem.Item.Name} غير كافية."
+                        );
+                    }
+
+                    var remaining = feedDto.Quantity;
+
+                    foreach (var feedMix in feedMixes)
+                    {
+                        if (remaining <= 0)
+                            break;
+
+                        var quantityToTake = Math.Min(feedMix.Quantity, remaining);
+
+                        feedMix.Quantity -= quantityToTake;
+                        remaining -= quantityToTake;
                     }
                 }
+
+                warehouseItem.Quantity -= feedDto.Quantity;
+                warehouseItem.Withdrawn += feedDto.Quantity;
 
                 record.FeedConsumptions.Add(new DailyFeedConsumption
                 {
@@ -299,9 +333,8 @@ namespace FarmManagement.API.Controllers
             };
         }
 
-
         [HttpPut("{id}")]
-        public async Task<IActionResult> UpdateDailyRecord(int id, DailyRecordUpdateDto dto)
+        public async Task<IActionResult> UpdateDailyRecord(int id,DailyRecordUpdateDto dto)
         {
             var record = await _context.DailyRecords
                 .Include(r => r.Cycle)
@@ -310,7 +343,7 @@ namespace FarmManagement.API.Controllers
                 .FirstOrDefaultAsync(r => r.Id == id);
 
             if (record == null)
-                return NotFound();
+                return NotFound("السجل اليومي غير موجود.");
 
             var lastRecord = await _context.DailyRecords
                 .Where(r => r.CycleId == record.CycleId)
@@ -321,116 +354,299 @@ namespace FarmManagement.API.Controllers
             if (record.Id != lastRecord?.Id)
                 return BadRequest("يمكن تعديل آخر سجل فقط.");
 
-            await using var transaction = await _context.Database.BeginTransactionAsync();
+            if (dto.DeadCount < 0)
+                return BadRequest("عدد النافق لا يمكن أن يكون أقل من صفر.");
+
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync();
 
             try
             {
-                // =========================
-                // 1) Undo القديم (إرجاع المخزون)
-                // =========================
-                foreach (var feed in record.FeedConsumptions)
+                // الاحتفاظ بنسخة من الاستهلاكات القديمة
+                var oldFeedConsumptions = record.FeedConsumptions.ToList();
+                var oldMedicineConsumptions = record.MedicineConsumptions.ToList();
+
+                // ==================================================
+                // 1) إلغاء استهلاك العلف القديم وإرجاع الكميات
+                // ==================================================
+                foreach (var feed in oldFeedConsumptions)
                 {
-                    var item = await _context.WarehouseItems
+                    var warehouseItem = await _context.WarehouseItems
+                        .Include(w => w.Item)
                         .FirstOrDefaultAsync(w =>
                             w.ItemId == feed.ItemId &&
                             w.WarehouseId == dto.WarehouseId);
 
-                    if (item != null)
+                    if (warehouseItem == null)
                     {
-                        item.Quantity += feed.Quantity;
-                        item.Withdrawn -= feed.Quantity;
+                        await transaction.RollbackAsync();
+
+                        return BadRequest(
+                            $"الصنف رقم {feed.ItemId} غير موجود في المخزن المحدد."
+                        );
+                    }
+
+                    warehouseItem.Quantity += feed.Quantity;
+
+                    warehouseItem.Withdrawn = Math.Max(
+                        0,
+                        warehouseItem.Withdrawn - feed.Quantity
+                    );
+
+                    // إذا كان الصنف خلطة مصنعة، نرجع الكمية لجدول FeedMixes
+                    if (warehouseItem.Item.ItemType == ItemType.FeedMix)
+                    {
+                        var feedMix = await _context.FeedMixes
+                            .Where(fm =>
+                                fm.WarehouseId == dto.WarehouseId &&
+                                fm.FeedTypeId == warehouseItem.Item.FeedTypeId)
+                            .OrderByDescending(fm => fm.Id)
+                            .FirstOrDefaultAsync();
+
+                        if (feedMix == null)
+                        {
+                            await transaction.RollbackAsync();
+
+                            return BadRequest(
+                                $"لا توجد خلطة مرتبطة بالصنف {warehouseItem.Item.Name}."
+                            );
+                        }
+
+                        feedMix.Quantity += feed.Quantity;
                     }
                 }
 
-                foreach (var med in record.MedicineConsumptions)
+                // ==================================================
+                // 2) إلغاء استهلاك الأدوية القديم
+                // ==================================================
+                foreach (var medicine in oldMedicineConsumptions)
                 {
-                    var item = await _context.WarehouseItems
+                    var warehouseItem = await _context.WarehouseItems
                         .FirstOrDefaultAsync(w =>
-                            w.ItemId == med.ItemId &&
+                            w.ItemId == medicine.ItemId &&
                             w.WarehouseId == dto.WarehouseId);
 
-                    if (item != null)
+                    if (warehouseItem == null)
                     {
-                        item.Quantity += med.Quantity;
-                        item.Withdrawn -= med.Quantity;
+                        await transaction.RollbackAsync();
+
+                        return BadRequest(
+                            $"الدواء رقم {medicine.ItemId} غير موجود في المخزن."
+                        );
                     }
+
+                    warehouseItem.Quantity += medicine.Quantity;
+
+                    warehouseItem.Withdrawn = Math.Max(
+                        0,
+                        warehouseItem.Withdrawn - medicine.Quantity
+                    );
                 }
 
-                // =========================
-                // 2) حذف القديم
-                // =========================
-                _context.DailyFeedConsumptions.RemoveRange(record.FeedConsumptions);
-                _context.DailyMedicineConsumptions.RemoveRange(record.MedicineConsumptions);
+                // ==================================================
+                // 3) حذف تفاصيل الاستهلاك القديمة
+                // ==================================================
+                _context.DailyFeedConsumptions.RemoveRange(
+                    oldFeedConsumptions
+                );
 
-                // reset navigation
+                _context.DailyMedicineConsumptions.RemoveRange(
+                    oldMedicineConsumptions
+                );
+
                 record.FeedConsumptions = new List<DailyFeedConsumption>();
-                record.MedicineConsumptions = new List<DailyMedicineConsumption>();
+                record.MedicineConsumptions =
+                    new List<DailyMedicineConsumption>();
 
-                // =========================
-                // 3) تحديث البيانات الأساسية
-                // =========================
-                record.DeadCount = dto.DeadCount;
-
+                // ==================================================
+                // 4) تحديث بيانات النفوق
+                // ==================================================
                 var previousDead = await _context.DailyRecords
-                    .Where(r => r.CycleId == record.CycleId && r.Id != record.Id)
+                    .Where(r =>
+                        r.CycleId == record.CycleId &&
+                        r.Id != record.Id)
                     .SumAsync(r => r.DeadCount);
 
+                if (previousDead + dto.DeadCount > record.Cycle.ChickCount)
+                {
+                    await transaction.RollbackAsync();
+
+                    return BadRequest(
+                        "إجمالي عدد النافق لا يمكن أن يتجاوز عدد الكتاكيت في الدورة."
+                    );
+                }
+
+                record.DeadCount = dto.DeadCount;
                 record.DeadCumulative = previousDead + dto.DeadCount;
-                record.RemainingChicks = record.Cycle.ChickCount - record.DeadCumulative;
 
-                decimal totalFeed = 0;
+                record.RemainingChicks = Math.Max(
+                    0,
+                    record.Cycle.ChickCount - record.DeadCumulative
+                );
 
-                // =========================
-                // 4) تطبيق الجديد
-                // =========================
+                // ==================================================
+                // 5) تطبيق استهلاك العلف الجديد
+                // ==================================================
                 foreach (var feedDto in dto.FeedConsumptions)
                 {
-                    var item = await _context.WarehouseItems
+                    if (feedDto.Quantity <= 0)
+                    {
+                        await transaction.RollbackAsync();
+
+                        return BadRequest(
+                            "يجب أن تكون كمية العلف أكبر من صفر."
+                        );
+                    }
+
+                    var warehouseItem = await _context.WarehouseItems
+                        .Include(w => w.Item)
                         .FirstOrDefaultAsync(w =>
                             w.ItemId == feedDto.ItemId &&
                             w.WarehouseId == dto.WarehouseId);
 
-                    if (item == null)
-                        return BadRequest("Item not found in warehouse");
-
-                    if (item.Quantity < feedDto.Quantity)
-                        return BadRequest("لا يوجد مخزون كاف لهذا العلف");
-
-                    item.Quantity -= feedDto.Quantity;
-                    item.Withdrawn += feedDto.Quantity;
-
-                    record.FeedConsumptions.Add(new DailyFeedConsumption
+                    if (warehouseItem == null)
                     {
-                        ItemId = feedDto.ItemId,
-                        Quantity = feedDto.Quantity,
-                        Cost = feedDto.Quantity * item.PricePerUnit
-                    });
+                        await transaction.RollbackAsync();
 
-                    totalFeed += feedDto.Quantity;
+                        return BadRequest(
+                            $"الصنف رقم {feedDto.ItemId} غير موجود في المخزن المحدد."
+                        );
+                    }
+
+                    if (warehouseItem.Item.ItemType != ItemType.FeedMix &&
+                        warehouseItem.Item.ItemType != ItemType.ReadyFeed)
+                    {
+                        await transaction.RollbackAsync();
+
+                        return BadRequest(
+                            $"الصنف {warehouseItem.Item.Name} ليس خلطة علف أو علفًا جاهزًا."
+                        );
+                    }
+
+                    if (warehouseItem.Quantity < feedDto.Quantity)
+                    {
+                        await transaction.RollbackAsync();
+
+                        return BadRequest(
+                            $"لا يوجد مخزون كافٍ من الصنف {warehouseItem.Item.Name}."
+                        );
+                    }
+
+                    // الخلطة المصنعة تُخصم من جدول FeedMixes
+                    if (warehouseItem.Item.ItemType == ItemType.FeedMix)
+                    {
+                        var feedMixes = await _context.FeedMixes
+                            .Where(fm =>
+                                fm.WarehouseId == dto.WarehouseId &&
+                                fm.FeedTypeId ==
+                                    warehouseItem.Item.FeedTypeId &&
+                                fm.Quantity > 0)
+                            .OrderBy(fm => fm.Id)
+                            .ToListAsync();
+
+                        var availableFeedMixQuantity =
+                            feedMixes.Sum(fm => fm.Quantity);
+
+                        if (availableFeedMixQuantity < feedDto.Quantity)
+                        {
+                            await transaction.RollbackAsync();
+
+                            return BadRequest(
+                                $"كمية الخلطة المتاحة من {warehouseItem.Item.Name} غير كافية."
+                            );
+                        }
+
+                        var remainingQuantity = feedDto.Quantity;
+
+                        foreach (var feedMix in feedMixes)
+                        {
+                            if (remainingQuantity <= 0)
+                                break;
+
+                            var quantityToTake = Math.Min(
+                                feedMix.Quantity,
+                                remainingQuantity
+                            );
+
+                            feedMix.Quantity -= quantityToTake;
+                            remainingQuantity -= quantityToTake;
+                        }
+                    }
+
+                    // FeedMix وReadyFeed يُخصمان من المخزن
+                    warehouseItem.Quantity -= feedDto.Quantity;
+                    warehouseItem.Withdrawn += feedDto.Quantity;
+
+                    record.FeedConsumptions.Add(
+                        new DailyFeedConsumption
+                        {
+                            ItemId = feedDto.ItemId,
+                            Quantity = feedDto.Quantity,
+                            Cost = feedDto.Quantity *
+                                   warehouseItem.PricePerUnit
+                        }
+                    );
                 }
 
+                // ==================================================
+                // 6) تطبيق استهلاك الأدوية الجديد
+                // ==================================================
                 foreach (var medDto in dto.MedicineConsumptions)
                 {
-                    var item = await _context.WarehouseItems
+                    if (medDto.Quantity <= 0)
+                    {
+                        await transaction.RollbackAsync();
+
+                        return BadRequest(
+                            "يجب أن تكون كمية الدواء أكبر من صفر."
+                        );
+                    }
+
+                    var warehouseItem = await _context.WarehouseItems
+                        .Include(w => w.Item)
                         .FirstOrDefaultAsync(w =>
                             w.ItemId == medDto.ItemId &&
                             w.WarehouseId == dto.WarehouseId);
 
-                    if (item == null)
-                        return BadRequest("Medicine not found");
-
-                    if (item.Quantity < medDto.Quantity)
-                        return BadRequest("لا يوجد مخزون كاف لهذا الدواء");
-
-                    item.Quantity -= medDto.Quantity;
-                    item.Withdrawn += medDto.Quantity;
-
-                    record.MedicineConsumptions.Add(new DailyMedicineConsumption
+                    if (warehouseItem == null)
                     {
-                        ItemId = medDto.ItemId,
-                        Quantity = medDto.Quantity,
-                        Cost = medDto.Quantity * item.PricePerUnit
-                    });
+                        await transaction.RollbackAsync();
+
+                        return BadRequest(
+                            $"الدواء رقم {medDto.ItemId} غير موجود في المخزن."
+                        );
+                    }
+
+                    if (warehouseItem.Item.ItemType != ItemType.Medicine)
+                    {
+                        await transaction.RollbackAsync();
+
+                        return BadRequest(
+                            $"الصنف {warehouseItem.Item.Name} ليس دواءً."
+                        );
+                    }
+
+                    if (warehouseItem.Quantity < medDto.Quantity)
+                    {
+                        await transaction.RollbackAsync();
+
+                        return BadRequest(
+                            $"لا يوجد مخزون كافٍ من الدواء {warehouseItem.Item.Name}."
+                        );
+                    }
+
+                    warehouseItem.Quantity -= medDto.Quantity;
+                    warehouseItem.Withdrawn += medDto.Quantity;
+
+                    record.MedicineConsumptions.Add(
+                        new DailyMedicineConsumption
+                        {
+                            ItemId = medDto.ItemId,
+                            Quantity = medDto.Quantity,
+                            Cost = medDto.Quantity *
+                                   warehouseItem.PricePerUnit
+                        }
+                    );
                 }
 
                 await _context.SaveChangesAsync();
@@ -444,9 +660,16 @@ namespace FarmManagement.API.Controllers
             catch (Exception ex)
             {
                 await transaction.RollbackAsync();
-                return BadRequest(ex.Message);
+
+                return BadRequest(new
+                {
+                    message = "حدث خطأ أثناء تعديل السجل اليومي.",
+                    details = ex.Message
+                });
             }
         }
+
+
 
         [HttpGet("{id}")]
         public async Task<ActionResult> GetDailyRecordById(int id)

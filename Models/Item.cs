@@ -4,8 +4,9 @@ namespace FarmManagement.API.Models
     {
         RawMaterial = 1,   // أصناف خام
         Medicine = 2,      // أدوية
-        FeedMix = 3,       // خلطة علف (يستخدمها النظام)
-        Egg = 4            // كرتونة بيض
+        FeedMix = 3,       // خلطة علف
+        Egg = 4,        // كرتونة بيض
+        ReadyFeed = 5   // علف جاهز
     }
 
     public class Item
@@ -14,11 +15,13 @@ namespace FarmManagement.API.Models
 
         public string Name { get; set; } = string.Empty;
 
-        public decimal PricePerTon { get; set; } = 0;
+        public decimal PricePerKg { get; set; } = 0;
 
         public ItemType ItemType { get; set; } = ItemType.RawMaterial;
+
         public int? FeedTypeId { get; set; }
 
-        public ICollection<WarehouseItem> WarehouseItems { get; set; } = new List<WarehouseItem>();
+        public ICollection<WarehouseItem> WarehouseItems { get; set; }
+            = new List<WarehouseItem>();
     }
 }

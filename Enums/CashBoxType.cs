@@ -17,10 +17,22 @@ namespace FarmManagement.API.Enums
         Advance,
 
         [Display(Name = "شراء خامات/أدوية")]
-        Purchase, // (خامات + أدوية + أعلاف)
+        Purchase,
 
         [Display(Name = "أخرى")]
-        Other
+        Other,
+
+        [Display(Name = "بيع سبلة")]
+        LitterSale,
+
+        [Display(Name = "كهرباء")]
+        Electricity,
+
+        [Display(Name = "مياه")]
+        Water,
+
+        [Display(Name = "مرتجع مشتريات")]
+        PurchaseReturn
     }
 
     public enum CashBoxType

@@ -62,6 +62,9 @@ public DbSet<TraderLedger> TraderLedgers { get; set; }
 
     public DbSet<FeedMixConsumption> FeedMixConsumptions { get; set; }
 
+public DbSet<WarehouseStockMovement> WarehouseStockMovements { get; set; }
+    public DbSet<LitterSale> LitterSales { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);

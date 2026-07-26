@@ -110,7 +110,7 @@ namespace FarmManagement.API.Controllers
                 // =========================
                 foreach (var itemDto in dto.Items)
                 {
-                    var totalPrice = itemDto.Quantity * itemDto.PricePerTon;
+                    var totalPrice = itemDto.Quantity * itemDto.PricePerKg;
                     totalInvoiceAmount += totalPrice;
 
                     var warehouseTrans = new WarehouseTransaction
@@ -119,7 +119,7 @@ namespace FarmManagement.API.Controllers
                         TraderId = dto.TraderId,
                         ItemId = itemDto.ItemId,
                         Quantity = itemDto.Quantity,
-                        PricePerTon = itemDto.PricePerTon,
+                        PricePerKg = itemDto.PricePerKg,
                         TotalPrice = totalPrice,
                         Date = date,
                         TransactionType = "Purchase"
@@ -136,14 +136,14 @@ namespace FarmManagement.API.Controllers
                             WarehouseId = dto.WarehouseId,
                             ItemId = itemDto.ItemId,
                             Quantity = itemDto.Quantity,
-                            PricePerUnit = itemDto.PricePerTon,
+                            PricePerUnit = itemDto.PricePerKg,
                             Withdrawn = 0
                         });
                     }
                     else
                     {
                         warehouseItem.Quantity += itemDto.Quantity;
-                        warehouseItem.PricePerUnit = itemDto.PricePerTon;
+                        warehouseItem.PricePerUnit = itemDto.PricePerKg;
                     }
                 }
 
@@ -207,6 +207,136 @@ namespace FarmManagement.API.Controllers
                 return BadRequest(new { message = "حدث خطأ أثناء حفظ العملية", error = ex.Message });
             }
         }
+
+
+
+        [HttpPost("opening-balance")]
+public async Task<ActionResult> AddOpeningBalance(
+    WarehouseOpeningBalanceDto dto)
+{
+    var warehouse = await _context.Warehouses
+        .FindAsync(dto.WarehouseId);
+
+    if (warehouse == null)
+        return BadRequest("المخزن غير موجود.");
+
+    if (dto.Items == null || !dto.Items.Any())
+        return BadRequest("يجب إضافة صنف واحد على الأقل.");
+
+    var date = dto.Date ?? DateTime.Now;
+
+    if (date.Date > DateTime.Today)
+        return BadRequest("لا يمكن اختيار تاريخ مستقبلي.");
+
+    await using var transaction =
+        await _context.Database.BeginTransactionAsync();
+
+    try
+    {
+        decimal totalOpeningValue = 0;
+
+        foreach (var itemDto in dto.Items)
+        {
+            if (itemDto.Quantity <= 0)
+            {
+                return BadRequest(new
+                {
+                    message =
+                        $"يجب أن تكون كمية الصنف رقم {itemDto.ItemId} أكبر من صفر."
+                });
+            }
+
+            if (itemDto.PricePerKg < 0)
+            {
+                return BadRequest(new
+                {
+                    message =
+                        $"سعر الكيلو للصنف رقم {itemDto.ItemId} لا يمكن أن يكون سالبًا."
+                });
+            }
+
+            var item = await _context.Items
+                .FindAsync(itemDto.ItemId);
+
+            if (item == null)
+            {
+                return BadRequest(new
+                {
+                    message = $"الصنف رقم {itemDto.ItemId} غير موجود."
+                });
+            }
+
+            var totalPrice =
+                itemDto.Quantity * itemDto.PricePerKg;
+
+            totalOpeningValue += totalPrice;
+
+            var warehouseItem = await _context.WarehouseItems
+                .FirstOrDefaultAsync(x =>
+                    x.WarehouseId == dto.WarehouseId &&
+                    x.ItemId == itemDto.ItemId);
+
+            if (warehouseItem == null)
+            {
+                warehouseItem = new WarehouseItem
+                {
+                    WarehouseId = dto.WarehouseId,
+                    ItemId = itemDto.ItemId,
+                    Quantity = itemDto.Quantity,
+                    PricePerUnit = itemDto.PricePerKg,
+                    Withdrawn = 0
+                };
+
+                _context.WarehouseItems.Add(warehouseItem);
+            }
+            else
+            {
+                warehouseItem.Quantity += itemDto.Quantity;
+                warehouseItem.PricePerUnit = itemDto.PricePerKg;
+            }
+
+            var warehouseTransaction = new WarehouseTransaction
+            {
+                WarehouseId = dto.WarehouseId,
+                ItemId = itemDto.ItemId,
+                Quantity = itemDto.Quantity,
+                PricePerKg = itemDto.PricePerKg,
+                TotalPrice = totalPrice,
+                Date = date,
+                TransactionType = "OpeningBalance",
+
+                // لا يوجد مورد في الرصيد الافتتاحي
+                TraderId = null
+            };
+
+            _context.WarehouseTransactions.Add(
+                warehouseTransaction);
+        }
+
+        await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return Ok(new
+        {
+            message = "تم تسجيل الرصيد الافتتاحي بنجاح.",
+            warehouseId = dto.WarehouseId,
+            totalOpeningValue =
+                Math.Round(totalOpeningValue, 2)
+        });
+    }
+    catch (Exception ex)
+    {
+        await transaction.RollbackAsync();
+
+        return BadRequest(new
+        {
+            message = "حدث خطأ أثناء تسجيل الرصيد الافتتاحي.",
+            error = ex.Message
+        });
+    }
+}
+
+
 
 
         [HttpGet("{warehouseId}/items")]

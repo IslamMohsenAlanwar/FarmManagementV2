@@ -22,6 +22,12 @@ namespace FarmManagement.API.Controllers
         [HttpGet]
         public async Task<IActionResult> GetAll(int SkipCount = 0, int MaxResultCount = 7)
         {
+            var lastOtherTransactionId = await _context.CashBoxTransactions
+                .Where(t => t.Category == CashBoxCategory.Other)
+                .OrderByDescending(t => t.Id)
+                .Select(t => (int?)t.Id)
+                .FirstOrDefaultAsync();
+
             var query = _context.CashBoxTransactions
                 .OrderByDescending(t => t.Id);
 
@@ -42,7 +48,10 @@ namespace FarmManagement.API.Controllers
                     t.Notes,
                     t.TraderId,
                     t.WorkerId,
-                    t.WarehouseId
+                    t.WarehouseId,
+
+                    CanDelete = t.Category == CashBoxCategory.Other
+                                && t.Id == lastOtherTransactionId
                 })
                 .ToListAsync();
 
@@ -124,55 +133,158 @@ namespace FarmManagement.API.Controllers
         }
 
         [HttpPost("expense/other")]
-        public async Task<IActionResult> AddOtherExpense([FromBody] CreateExpenseDto dto)
+        public async Task<IActionResult> AddExpense(
+    [FromBody] CreateExpenseDto dto)
         {
+            if (dto.Amount <= 0)
+            {
+                return BadRequest(new
+                {
+                    message = "يجب أن يكون المبلغ أكبر من صفر"
+                });
+            }
+
             if (string.IsNullOrWhiteSpace(dto.Notes))
+            {
                 return BadRequest(new
                 {
                     message = "يجب إدخال الوصف كملاحظة للمبلغ المصروف"
                 });
+            }
+
+            var allowedCategories = new[]
+            {
+        CashBoxCategory.Other,
+        CashBoxCategory.Electricity,
+        CashBoxCategory.Water
+    };
+
+            if (!allowedCategories.Contains(dto.Category))
+            {
+                return BadRequest(new
+                {
+                    message = "التصنيف غير مسموح به للمصروف"
+                });
+            }
 
             var date = dto.Date ?? DateTime.Now;
+
+            if (date.Date > DateTime.Today)
+            {
+                return BadRequest(new
+                {
+                    message = "لا يمكن اختيار تاريخ مستقبلي"
+                });
+            }
 
             var expense = new CashBoxTransaction
             {
                 Date = date,
                 Type = CashBoxType.Expense,
-                Category = CashBoxCategory.Other,
+                Category = dto.Category,
                 Amount = dto.Amount,
-                Notes = dto.Notes
+                Notes = dto.Notes.Trim()
             };
 
             _context.CashBoxTransactions.Add(expense);
             await _context.SaveChangesAsync();
 
-            return Ok(new { message = "تم تسجيل المصروف بنجاح", expense });
+            return Ok(new
+            {
+                message = "تم تسجيل المصروف بنجاح",
+                expense
+            });
         }
 
+
         [HttpPost("income/other")]
-        public async Task<IActionResult> AddOtherIncome([FromBody] CreateExpenseDto dto)
+        public async Task<IActionResult> AddOtherIncome([FromBody] CreateIncomeDto dto)
         {
+            if (dto.Amount <= 0)
+            {
+                return BadRequest(new
+                {
+                    message = "يجب أن يكون المبلغ أكبر من صفر"
+                });
+            }
+
             if (string.IsNullOrWhiteSpace(dto.Notes))
+            {
                 return BadRequest(new
                 {
                     message = "يجب إدخال الوصف كملاحظة للمبلغ الوارد"
                 });
-
-            var date = dto.Date ?? DateTime.Now;
+            }
 
             var income = new CashBoxTransaction
             {
-                Date = date,
+                Date = dto.Date ?? DateTime.Now,
                 Type = CashBoxType.Income,
+
+                // دائماً أخرى
                 Category = CashBoxCategory.Other,
+
                 Amount = dto.Amount,
-                Notes = dto.Notes
+                Notes = dto.Notes.Trim()
             };
 
             _context.CashBoxTransactions.Add(income);
             await _context.SaveChangesAsync();
 
-            return Ok(new { message = "تم تسجيل الإيراد بنجاح", income });
+            return Ok(new
+            {
+                message = "تم تسجيل الإيراد بنجاح",
+                income
+            });
+        }
+
+        [HttpDelete("other/{id}")]
+        public async Task<IActionResult> DeleteLastOtherTransaction(int id)
+        {
+            var transaction = await _context.CashBoxTransactions
+                .FirstOrDefaultAsync(t => t.Id == id);
+
+            if (transaction == null)
+            {
+                return NotFound(new
+                {
+                    message = "حركة الخزنة غير موجودة"
+                });
+            }
+
+            // السماح بحذف الحركات المضافة يدويًا فقط
+            if (transaction.Category != CashBoxCategory.Other)
+            {
+                return BadRequest(new
+                {
+                    message = "لا يمكن حذف هذه الحركة لأنها مرتبطة بعملية أخرى داخل النظام"
+                });
+            }
+
+            // الحصول على آخر حركة Other تمت إضافتها
+            var lastOtherTransaction = await _context.CashBoxTransactions
+                .Where(t => t.Category == CashBoxCategory.Other)
+                .OrderByDescending(t => t.Id)
+                .FirstOrDefaultAsync();
+
+            if (lastOtherTransaction == null || lastOtherTransaction.Id != id)
+            {
+                return BadRequest(new
+                {
+                    message = "يمكن حذف آخر حركة مضافة يدويًا فقط"
+                });
+            }
+
+            _context.CashBoxTransactions.Remove(transaction);
+            await _context.SaveChangesAsync();
+
+            return Ok(new
+            {
+                message = transaction.Type == CashBoxType.Income
+                    ? "تم حذف الإيراد بنجاح"
+                    : "تم حذف المصروف بنجاح"
+            });
         }
     }
+
 }

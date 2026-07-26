@@ -22,12 +22,19 @@ namespace FarmManagement.API.Controllers
         [HttpGet("feed-mixes")]
         public async Task<ActionResult<IEnumerable<LookupDto>>> GetFeedMixes()
         {
-            var mixes = await _context.Items
-                .Where(i => i.ItemType == ItemType.FeedMix)
-                .Select(i => new LookupDto { Id = i.Id, Name = i.Name })
+            var feeds = await _context.Items
+                .Where(i =>
+                    i.ItemType == ItemType.FeedMix ||
+                    i.ItemType == ItemType.ReadyFeed)
+                .OrderBy(i => i.Name)
+                .Select(i => new LookupDto
+                {
+                    Id = i.Id,
+                    Name = i.Name
+                })
                 .ToListAsync();
 
-            return Ok(mixes);
+            return Ok(feeds);
         }
 
         [HttpGet("medicines")]
@@ -45,8 +52,16 @@ namespace FarmManagement.API.Controllers
         public async Task<ActionResult<IEnumerable<LookupDto>>> GetStoreItems()
         {
             var items = await _context.Items
-                .Where(i => i.ItemType == ItemType.RawMaterial || i.ItemType == ItemType.Medicine)
-                .Select(i => new LookupDto { Id = i.Id, Name = i.Name })
+                .Where(i =>
+                    i.ItemType == ItemType.RawMaterial ||
+                    i.ItemType == ItemType.Medicine ||
+                    i.ItemType == ItemType.ReadyFeed)
+                .OrderBy(i => i.Name)
+                .Select(i => new LookupDto
+                {
+                    Id = i.Id,
+                    Name = i.Name
+                })
                 .ToListAsync();
 
             return Ok(items);
@@ -260,6 +275,21 @@ namespace FarmManagement.API.Controllers
                 .ToList();
 
             return Ok(types);
+        }
+
+        [HttpGet("cashbox-expense-categories")]
+        public IActionResult GetCashBoxExpenseCategories()
+        {
+            var categories = new[]
+            {
+        CashBoxCategory.Other,
+        CashBoxCategory.Electricity,
+        CashBoxCategory.Water
+    }
+            .Select(category => EnumHelper.ToEnumResponse(category))
+            .ToList();
+
+            return Ok(categories);
         }
 
     }

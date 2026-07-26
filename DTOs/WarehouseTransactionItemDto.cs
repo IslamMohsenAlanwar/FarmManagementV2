@@ -4,6 +4,6 @@ namespace FarmManagement.API.DTOs
     {
         public int ItemId { get; set; }
         public decimal Quantity { get; set; }
-        public decimal PricePerTon { get; set; }
+        public decimal PricePerKg { get; set; }
     }
 }
