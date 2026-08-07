@@ -552,6 +552,47 @@ namespace FarmManagement.API.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "WarehouseStockMovements",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    WarehouseId = table.Column<int>(type: "int", nullable: false),
+                    ItemId = table.Column<int>(type: "int", nullable: false),
+                    MovementType = table.Column<int>(type: "int", nullable: false),
+                    SettlementType = table.Column<int>(type: "int", nullable: true),
+                    Quantity = table.Column<decimal>(type: "decimal(18,6)", precision: 18, scale: 6, nullable: false),
+                    PricePerKg = table.Column<decimal>(type: "decimal(18,6)", precision: 18, scale: 6, nullable: false),
+                    TotalPrice = table.Column<decimal>(type: "decimal(18,6)", precision: 18, scale: 6, nullable: false),
+                    Date = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    TraderId = table.Column<int>(type: "int", nullable: true),
+                    Destination = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Reason = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Notes = table.Column<string>(type: "nvarchar(max)", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_WarehouseStockMovements", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_WarehouseStockMovements_Items_ItemId",
+                        column: x => x.ItemId,
+                        principalTable: "Items",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_WarehouseStockMovements_Traders_TraderId",
+                        column: x => x.TraderId,
+                        principalTable: "Traders",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_WarehouseStockMovements_Warehouses_WarehouseId",
+                        column: x => x.WarehouseId,
+                        principalTable: "Warehouses",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "FeedMixConsumptions",
                 columns: table => new
                 {
@@ -745,6 +786,39 @@ namespace FarmManagement.API.Migrations
                         principalTable: "Farms",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Restrict);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "LitterSales",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    CycleId = table.Column<int>(type: "int", nullable: false),
+                    TraderId = table.Column<int>(type: "int", nullable: false),
+                    Date = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    Quantity = table.Column<decimal>(type: "decimal(18,6)", precision: 18, scale: 6, nullable: false),
+                    UnitPrice = table.Column<decimal>(type: "decimal(18,6)", precision: 18, scale: 6, nullable: false),
+                    TotalPrice = table.Column<decimal>(type: "decimal(18,6)", precision: 18, scale: 6, nullable: false),
+                    PaidAmount = table.Column<decimal>(type: "decimal(18,6)", precision: 18, scale: 6, nullable: false),
+                    RemainingAmount = table.Column<decimal>(type: "decimal(18,6)", precision: 18, scale: 6, nullable: false),
+                    Notes = table.Column<string>(type: "nvarchar(max)", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_LitterSales", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_LitterSales_Cycles_CycleId",
+                        column: x => x.CycleId,
+                        principalTable: "Cycles",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_LitterSales_Traders_TraderId",
+                        column: x => x.TraderId,
+                        principalTable: "Traders",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
@@ -1076,6 +1150,16 @@ namespace FarmManagement.API.Migrations
                 column: "FeedTypeId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_LitterSales_CycleId",
+                table: "LitterSales",
+                column: "CycleId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_LitterSales_TraderId",
+                table: "LitterSales",
+                column: "TraderId");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Salaries_WorkerId",
                 table: "Salaries",
                 column: "WorkerId");
@@ -1105,6 +1189,21 @@ namespace FarmManagement.API.Migrations
                 table: "Warehouses",
                 column: "FarmId",
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_WarehouseStockMovements_ItemId",
+                table: "WarehouseStockMovements",
+                column: "ItemId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_WarehouseStockMovements_TraderId",
+                table: "WarehouseStockMovements",
+                column: "TraderId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_WarehouseStockMovements_WarehouseId",
+                table: "WarehouseStockMovements",
+                column: "WarehouseId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_WarehouseTransactions_EggSaleId",
@@ -1170,6 +1269,9 @@ namespace FarmManagement.API.Migrations
                 name: "FeedMixDetails");
 
             migrationBuilder.DropTable(
+                name: "LitterSales");
+
+            migrationBuilder.DropTable(
                 name: "Salaries");
 
             migrationBuilder.DropTable(
@@ -1183,6 +1285,9 @@ namespace FarmManagement.API.Migrations
 
             migrationBuilder.DropTable(
                 name: "WarehouseItems");
+
+            migrationBuilder.DropTable(
+                name: "WarehouseStockMovements");
 
             migrationBuilder.DropTable(
                 name: "WarehouseTransactions");

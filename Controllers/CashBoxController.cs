@@ -18,12 +18,21 @@ namespace FarmManagement.API.Controllers
             _context = context;
         }
 
-        //  عرض كل الحركات (الجديد فوق)
+        // عرض كل الحركات (الجديد فوق)
         [HttpGet]
-        public async Task<IActionResult> GetAll(int SkipCount = 0, int MaxResultCount = 7)
+        public async Task<IActionResult> GetAll(
+            int SkipCount = 0,
+            int MaxResultCount = 7)
         {
-            var lastOtherTransactionId = await _context.CashBoxTransactions
-                .Where(t => t.Category == CashBoxCategory.Other)
+            var manualCategories = new[]
+            {
+        CashBoxCategory.Other,
+        CashBoxCategory.Electricity,
+        CashBoxCategory.Water
+    };
+
+            var lastManualTransactionId = await _context.CashBoxTransactions
+                .Where(t => manualCategories.Contains(t.Category))
                 .OrderByDescending(t => t.Id)
                 .Select(t => (int?)t.Id)
                 .FirstOrDefaultAsync();
@@ -50,8 +59,9 @@ namespace FarmManagement.API.Controllers
                     t.WorkerId,
                     t.WarehouseId,
 
-                    CanDelete = t.Category == CashBoxCategory.Other
-                                && t.Id == lastOtherTransactionId
+                    CanDelete =
+                        manualCategories.Contains(t.Category)
+                        && t.Id == lastManualTransactionId
                 })
                 .ToListAsync();
 
@@ -64,12 +74,12 @@ namespace FarmManagement.API.Controllers
 
         [HttpGet("report")]
         public async Task<IActionResult> GetReport(
-    DateTime? from,
-    DateTime? to,
-    CashBoxCategory? category = null,
-    CashBoxType? type = null,
-    int SkipCount = 0,
-    int MaxResultCount = 7)
+            DateTime? from,
+            DateTime? to,
+            CashBoxCategory? category = null,
+            CashBoxType? type = null,
+            int SkipCount = 0,
+            int MaxResultCount = 7)
         {
             var startDate = from ?? DateTime.MinValue;
             var endDate = to ?? DateTime.MaxValue;
@@ -252,8 +262,16 @@ namespace FarmManagement.API.Controllers
                 });
             }
 
+            // التصنيفات التي تعتبر حركات مضافة يدويًا
+            var manualCategories = new[]
+            {
+        CashBoxCategory.Other,
+        CashBoxCategory.Electricity,
+        CashBoxCategory.Water
+    };
+
             // السماح بحذف الحركات المضافة يدويًا فقط
-            if (transaction.Category != CashBoxCategory.Other)
+            if (!manualCategories.Contains(transaction.Category))
             {
                 return BadRequest(new
                 {
@@ -261,13 +279,13 @@ namespace FarmManagement.API.Controllers
                 });
             }
 
-            // الحصول على آخر حركة Other تمت إضافتها
-            var lastOtherTransaction = await _context.CashBoxTransactions
-                .Where(t => t.Category == CashBoxCategory.Other)
+            // الحصول على آخر حركة تمت إضافتها يدويًا
+            var lastManualTransaction = await _context.CashBoxTransactions
+                .Where(t => manualCategories.Contains(t.Category))
                 .OrderByDescending(t => t.Id)
                 .FirstOrDefaultAsync();
 
-            if (lastOtherTransaction == null || lastOtherTransaction.Id != id)
+            if (lastManualTransaction == null || lastManualTransaction.Id != id)
             {
                 return BadRequest(new
                 {
