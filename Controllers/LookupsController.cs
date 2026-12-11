@@ -95,6 +95,7 @@ namespace FarmManagement.API.Controllers
             var result = activeCycles.Select(c => new ActiveCycleDto
             {
                 Id = c.Id,
+                BarnId = c.BarnId,
                 CycleName = c.Name,
                 BarnName = c.Barn.Name
             }).ToList();
@@ -260,6 +261,7 @@ namespace FarmManagement.API.Controllers
         {
             var categories = Enum.GetValues(typeof(CashBoxCategory))
                 .Cast<CashBoxCategory>()
+                .Where(category => category != CashBoxCategory.OpeningBalance)
                 .Select(c => EnumHelper.ToEnumResponse(c))
                 .ToList();
 
@@ -284,7 +286,8 @@ namespace FarmManagement.API.Controllers
             {
         CashBoxCategory.Other,
         CashBoxCategory.Electricity,
-        CashBoxCategory.Water
+        CashBoxCategory.Water,
+        CashBoxCategory.Kitchen
     }
             .Select(category => EnumHelper.ToEnumResponse(category))
             .ToList();

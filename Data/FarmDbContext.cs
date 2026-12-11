@@ -37,6 +37,7 @@ namespace FarmManagement.API.Data
         public DbSet<Worker> Workers { get; set; } = null!;
         public DbSet<Vacation> Vacations { get; set; } = null!;
         public DbSet<Advance> Advances { get; set; } = null!;
+        public DbSet<WorkerDeduction> WorkerDeductions { get; set; } = null!;
         public DbSet<ChickenSale> ChickenSales { get; set; } = null!;
 
  // ======== Evaluation ========
@@ -90,6 +91,38 @@ public DbSet<WarehouseStockMovement> WarehouseStockMovements { get; set; }
                 w.Property(x => x.Role).IsRequired();
                 w.Property(x => x.Salary);
                 w.Property(x => x.VacationDays);
+            });
+
+            modelBuilder.Entity<CashBoxTransaction>(entry =>
+            {
+                entry.HasOne(t => t.EggSale).WithOne().HasForeignKey<CashBoxTransaction>(t => t.EggSaleId)
+                    .OnDelete(DeleteBehavior.SetNull);
+                entry.HasOne(t => t.ChickenSale).WithOne().HasForeignKey<CashBoxTransaction>(t => t.ChickenSaleId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                entry.HasOne(t => t.LitterSale).WithOne().HasForeignKey<CashBoxTransaction>(t => t.LitterSaleId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                entry.HasOne(t => t.PurchaseLedger).WithOne().HasForeignKey<CashBoxTransaction>(t => t.PurchaseLedgerId)
+                    .OnDelete(DeleteBehavior.NoAction);
+            });
+            modelBuilder.Entity<WarehouseTransaction>().HasOne(t => t.PurchaseLedger).WithMany()
+                .OnDelete(DeleteBehavior.NoAction);
+
+            modelBuilder.Entity<FeedType>()
+                .HasMany(type => type.Ingredients).WithOne()
+                .HasForeignKey(ingredient => ingredient.FeedTypeId);
+            modelBuilder.Entity<FeedTypeIngredient>(ingredient =>
+            {
+                ingredient.HasKey(x => new { x.FeedTypeId, x.ItemId });
+                ingredient.HasOne(x => x.Item).WithMany().OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<WorkerDeduction>(deduction =>
+            {
+                deduction.Property(x => x.Amount).HasPrecision(18, 2);
+                deduction.Property(x => x.Notes).HasMaxLength(500);
+                deduction.HasIndex(x => new { x.WorkerId, x.Year, x.Month });
+                deduction.HasOne(x => x.Worker).WithMany().OnDelete(DeleteBehavior.Restrict);
+                deduction.HasOne(x => x.Salary).WithMany().OnDelete(DeleteBehavior.Restrict);
             });
 
             // ================= Vacation =================

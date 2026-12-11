@@ -15,14 +15,84 @@ namespace FarmManagement.API.Controllers
     public class EggProductionController : ControllerBase
     {
         private readonly FarmDbContext _context;
+        private const string OpeningBalanceTransactionType = "EggOpeningBalance";
+        private const string ProductionTransactionType = "EggProduction";
+        private const int EggsPerCarton = 30;
         public EggProductionController(FarmDbContext context) => _context = context;
+
+        [HttpPost("farm/{farmId}/warehouse-eggs/opening-balance")]
+        public async Task<IActionResult> AddOpeningBalance(int farmId, CreateEggOpeningBalanceDto dto)
+        {
+            if (dto.Details is not { Count: > 0 } ||
+                dto.Details.Any(detail => detail is null ||
+                    !Enum.IsDefined(detail.EggQuality) ||
+                    detail.CartonsCount <= 0 ||
+                    detail.CartonsCount >= 1_000_000_000_000m ||
+                    decimal.Round(detail.CartonsCount, 6) != detail.CartonsCount) ||
+                dto.Details.Select(detail => detail.EggQuality).Distinct().Count() != dto.Details.Count)
+            {
+                return BadRequest(new { message = "أدخل كمية كراتين صحيحة وموجبة لكل جودة تختارها." });
+            }
+
+            await using var transaction = await _context.Database
+                .BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+
+            var warehouse = await _context.Warehouses.FirstOrDefaultAsync(w => w.FarmId == farmId);
+            if (warehouse == null)
+                return BadRequest(new { message = "أضف مخزن للمزرعة قبل تسجيل الرصيد الافتتاحي." });
+
+            if (await _context.WarehouseTransactions.AnyAsync(t =>
+                t.WarehouseId == warehouse.Id && t.TransactionType == OpeningBalanceTransactionType))
+            {
+                return Conflict(new { message = "الرصيد الافتتاحي للبيض متسجل بالفعل للمزرعة دي." });
+            }
+
+            var eggItem = await _context.Items
+                .FirstOrDefaultAsync(i => i.ItemType == ItemType.Egg);
+            if (eggItem == null)
+                return BadRequest(new { message = "صنف البيض غير معرّف في النظام." });
+
+            var warehouseItems = await _context.WarehouseItems
+                .Where(item => item.WarehouseId == warehouse.Id && item.ItemId == eggItem.Id)
+                .ToListAsync();
+            var date = DateTime.UtcNow;
+
+            foreach (var detail in dto.Details)
+            {
+                var item = warehouseItems.FirstOrDefault(item => item.EggQuality == detail.EggQuality);
+                if (item == null)
+                {
+                    item = new WarehouseItem
+                    {
+                        WarehouseId = warehouse.Id,
+                        ItemId = eggItem.Id,
+                        EggQuality = detail.EggQuality,
+                        Type = "Egg"
+                    };
+                    _context.WarehouseItems.Add(item);
+                }
+
+                item.Quantity += detail.CartonsCount;
+                _context.WarehouseTransactions.Add(new WarehouseTransaction
+                {
+                    WarehouseId = warehouse.Id,
+                    ItemId = eggItem.Id,
+                    EggQuality = detail.EggQuality,
+                    Quantity = detail.CartonsCount,
+                    Date = date,
+                    TransactionType = OpeningBalanceTransactionType
+                });
+            }
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return NoContent();
+        }
 
         // ================= POST =================
         [HttpPost]
         public async Task<ActionResult<EggProductionRecordDto>> Create(CreateEggProductionDto dto)
         {
-            const int EggsPerCarton = 30;
-
             var cycle = await _context.Cycles
                 .Include(c => c.DailyRecords)
                 .FirstOrDefaultAsync(c => c.Id == dto.CycleId);
@@ -48,7 +118,8 @@ namespace FarmManagement.API.Controllers
 
             var liveBirds = dailyRecord.RemainingChicks;
 
-            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await using var transaction = await _context.Database
+                .BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
             try
             {
@@ -125,7 +196,7 @@ namespace FarmManagement.API.Controllers
                         ItemId = eggItem.Id,
                         Quantity = d.CartonsCount,
                         Date = dto.Date,
-                        TransactionType = "EggProduction",
+                        TransactionType = ProductionTransactionType,
                         EggQuality = d.EggQuality,
                         EggProductionRecordId = record.Id
                     });
@@ -157,6 +228,135 @@ namespace FarmManagement.API.Controllers
             }
         }
 
+        [HttpGet("{id:int}")]
+        public async Task<IActionResult> GetForEdit(int id)
+        {
+            var record = await _context.EggProductionRecords.Where(r => r.Id == id)
+                .Select(r => new
+                {
+                    r.Id, r.FarmId, r.CycleId, r.BarnId, r.Date, r.Notes,
+                    CycleName = r.Cycle.Name,
+                    BarnName = r.Barn.Name,
+                    Details = r.Details.Select(d => new { d.EggQuality, d.CartonsCount }).ToList(),
+                    CanEdit = !_context.EggProductionRecords.Any(other => other.CycleId == r.CycleId &&
+                        (other.Date > r.Date || (other.Date == r.Date && other.Id > r.Id)))
+                }).FirstOrDefaultAsync();
+
+            if (record == null)
+                return NotFound(new { message = "سجل إنتاج البيض غير موجود." });
+            return Ok(record);
+        }
+
+        [HttpPut("{id:int}")]
+        public async Task<IActionResult> Update(int id, UpdateEggProductionDto dto)
+        {
+            if (dto.Details is not { Count: > 0 } ||
+                dto.Details.Any(d => d is null || !Enum.IsDefined(d.EggQuality) ||
+                    d.CartonsCount <= 0 || d.CartonsCount >= 1_000_000_000m ||
+                    decimal.Round(d.CartonsCount, 6) != d.CartonsCount) ||
+                dto.Details.Select(d => d.EggQuality).Distinct().Count() != dto.Details.Count)
+                return BadRequest(new { message = "أدخل كمية موجبة صحيحة لكل جودة، من غير تكرار الجودة." });
+
+            await using var transaction = await _context.Database
+                .BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+
+            var record = await _context.EggProductionRecords.Include(r => r.Details)
+                .FirstOrDefaultAsync(r => r.Id == id);
+            if (record == null)
+                return NotFound(new { message = "سجل إنتاج البيض غير موجود." });
+            if (await _context.EggProductionRecords.AnyAsync(r => r.CycleId == record.CycleId &&
+                (r.Date > record.Date || (r.Date == record.Date && r.Id > record.Id))))
+                return Conflict(new { message = "يمكن تعديل آخر سجل إنتاج في الدورة فقط." });
+
+            var targetCycleId = dto.CycleId ?? record.CycleId;
+            var targetDate = dto.Date ?? record.Date;
+            if (targetDate == default)
+                return BadRequest(new { message = "اختار تاريخ إنتاج صحيح." });
+
+            if (targetCycleId != record.CycleId || targetDate.Date != record.Date.Date)
+            {
+                var cycle = await _context.Cycles.FirstOrDefaultAsync(c =>
+                    c.Id == targetCycleId && c.FarmId == record.FarmId);
+                if (cycle == null)
+                    return BadRequest(new { message = "اختار دورة من نفس المزرعة." });
+
+                var liveBirds = await _context.DailyRecords
+                    .Where(d => d.CycleId == targetCycleId && d.Date.Date == targetDate.Date)
+                    .OrderByDescending(d => d.Id)
+                    .Select(d => (int?)d.RemainingChicks)
+                    .FirstOrDefaultAsync();
+                if (!liveBirds.HasValue)
+                    return BadRequest(new { message = "لازم يكون فيه تسجيل يومي للدورة المختارة في نفس تاريخ الإنتاج." });
+
+                record.CycleId = cycle.Id;
+                record.BarnId = cycle.BarnId;
+                record.Date = targetDate.Date;
+                record.LiveBirdsCount = liveBirds.Value;
+            }
+
+            var warehouse = await _context.Warehouses.FirstOrDefaultAsync(w => w.FarmId == record.FarmId);
+            var eggItem = await _context.Items.FirstOrDefaultAsync(i => i.ItemType == ItemType.Egg);
+            if (warehouse == null || eggItem == null)
+                return BadRequest(new { message = "مخزن المزرعة أو صنف البيض غير معرّف." });
+
+            var oldQuantities = record.Details.GroupBy(d => d.EggQuality)
+                .ToDictionary(group => group.Key, group => group.Sum(d => d.CartonsCount));
+            var quantities = dto.Details.ToDictionary(d => d.EggQuality, d => d.CartonsCount);
+            var stock = await _context.WarehouseItems
+                .Where(w => w.WarehouseId == warehouse.Id && w.ItemId == eggItem.Id).ToListAsync();
+
+            foreach (var quality in oldQuantities.Keys.Union(quantities.Keys))
+            {
+                var previousQuantity = oldQuantities.GetValueOrDefault(quality);
+                var difference = quantities.GetValueOrDefault(quality) - previousQuantity;
+                var row = stock.FirstOrDefault(w => w.EggQuality == quality);
+                if (row == null)
+                {
+                    if (previousQuantity > 0)
+                        return Conflict(new { message = $"رصيد جودة «{quality.ToArabic()}» المرتبط بالسجل مفقود من المخزن." });
+
+                    row = new WarehouseItem
+                    {
+                        WarehouseId = warehouse.Id, ItemId = eggItem.Id, EggQuality = quality, Type = "Egg"
+                    };
+                    _context.WarehouseItems.Add(row);
+                }
+
+                if (row.Quantity + difference < row.Withdrawn)
+                    return BadRequest(new { message = $"التعديل هيخلّي رصيد جودة «{quality.ToArabic()}» أقل من الكمية المسحوبة." });
+                row.Quantity += difference;
+            }
+
+            var movements = await _context.WarehouseTransactions
+                .Where(t => t.EggProductionRecordId == id && t.TransactionType == ProductionTransactionType)
+                .ToListAsync();
+            _context.WarehouseTransactions.RemoveRange(movements);
+            _context.RemoveRange(record.Details.ToArray());
+            record.Details.Clear();
+            foreach (var detail in dto.Details)
+            {
+                record.Details.Add(new EggProductionDetail
+                {
+                    EggQuality = detail.EggQuality,
+                    CartonsCount = detail.CartonsCount,
+                    TotalEggs = detail.CartonsCount * EggsPerCarton
+                });
+                _context.WarehouseTransactions.Add(new WarehouseTransaction
+                {
+                    WarehouseId = warehouse.Id, ItemId = eggItem.Id, EggQuality = detail.EggQuality,
+                    Quantity = detail.CartonsCount, Date = record.Date,
+                    TransactionType = ProductionTransactionType, EggProductionRecordId = record.Id
+                });
+            }
+
+            record.Notes = dto.Notes;
+            record.TotalEggs = record.Details.Sum(d => d.TotalEggs);
+            record.ProductionRate = record.LiveBirdsCount == 0 ? 0 : record.TotalEggs / record.LiveBirdsCount * 100;
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return NoContent();
+        }
+
         // ================= GET: By Farm =================
         [HttpGet("farm/{farmId}/eggs")]
         public async Task<ActionResult> GetEggProductionByFarm(
@@ -178,7 +378,7 @@ namespace FarmManagement.API.Controllers
             {
                 query = query.Where(r => r.CycleId == CycleId.Value);
             }
-            query = query.OrderByDescending(r => r.Date);
+            query = query.OrderByDescending(r => r.Date).ThenByDescending(r => r.Id);
 
 
             var totalCount = await query.CountAsync();
@@ -191,6 +391,12 @@ namespace FarmManagement.API.Controllers
             // ================= ChickAge Lookup =================
 
             var cycleIds = records.Select(r => r.CycleId).Distinct().ToList();
+            var recordIds = records.Select(r => r.Id).ToList();
+            var editableIds = (await _context.EggProductionRecords
+                .Where(r => recordIds.Contains(r.Id) &&
+                    !_context.EggProductionRecords.Any(other => other.CycleId == r.CycleId &&
+                        (other.Date > r.Date || (other.Date == r.Date && other.Id > r.Id))))
+                .Select(r => r.Id).ToListAsync()).ToHashSet();
             var dates = records.Select(r => r.Date.Date).Distinct().ToList();
 
             var dailyRecords = await _context.DailyRecords
@@ -205,8 +411,10 @@ namespace FarmManagement.API.Controllers
 
             // ================= Mapping =================
 
-            var result = records.SelectMany(r => r.Details.Select(d => new EggProductionByBarnDto
+            var result = records.SelectMany(r => r.Details.Select((d, index) => new EggProductionByBarnDto
             {
+                RecordId = r.Id,
+                CanEdit = index == 0 && editableIds.Contains(r.Id),
                 BarnName = r.Barn.Name,
                 CycleName = r.Cycle.Name,
                 CycleId = r.CycleId,
@@ -246,6 +454,9 @@ namespace FarmManagement.API.Controllers
 
             var totalCount = await query.CountAsync();
 
+            var hasOpeningBalance = await _context.WarehouseTransactions.AnyAsync(t =>
+                t.Warehouse.FarmId == farmId && t.TransactionType == OpeningBalanceTransactionType);
+
             var items = await query
                 .Skip(SkipCount)
                 .Take(MaxResultCount)
@@ -271,7 +482,8 @@ namespace FarmManagement.API.Controllers
             return Ok(new
             {
                 TotalCount = totalCount,
-                WarehouseEggs = items
+                WarehouseEggs = items,
+                HasOpeningBalance = hasOpeningBalance
             });
         }
 

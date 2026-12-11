@@ -32,7 +32,13 @@ namespace FarmManagement.API.Enums
         Water,
 
         [Display(Name = "مرتجع مشتريات")]
-        PurchaseReturn
+        PurchaseReturn,
+
+        [Display(Name = "المطبخ")]
+        Kitchen,
+
+        [Display(Name = "رصيد افتتاحي")]
+        OpeningBalance
     }
 
     public enum CashBoxType

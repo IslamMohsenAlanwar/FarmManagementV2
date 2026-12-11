@@ -17,6 +17,7 @@ namespace FarmManagement.API.DTOs
 
     public class EggSaleLiteDto
     {
+        public bool CanEdit { get; set; }
         public int Id { get; set; }
         public string TraderName { get; set; } = string.Empty;
         public string WarehouseName { get; set; } = string.Empty;

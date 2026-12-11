@@ -81,7 +81,14 @@ namespace FarmManagement.API.Services
                 .Where(x => x.BreedId == cycle.BreedId)
                 .ToListAsync();
 
-            foreach (var day in cycle.DailyRecords)
+            var cartonsByDate = cycle.EggProductionRecords
+                .GroupBy(record => record.Date.Date)
+                .ToDictionary(group => group.Key, group =>
+                    group.SelectMany(record => record.Details).Sum(detail => detail.CartonsCount));
+            var dailyRecords = cycle.DailyRecords.GroupBy(record => record.Date.Date)
+                .Select(group => group.OrderByDescending(record => record.Id).First());
+
+            foreach (var day in dailyRecords)
             {
                 var week = (int)Math.Ceiling(day.ChickAge / 7.0);
 
@@ -93,15 +100,7 @@ namespace FarmManagement.API.Services
                 var targetEggs = day.RemainingChicks * (targetPercent / 100m);
                 var targetCartons = targetEggs / 30m;
 
-                var eggRecord = cycle.EggProductionRecords
-                    .FirstOrDefault(e => e.Date.Date == day.Date.Date);
-
-                decimal actualCartons = 0;
-
-                if (eggRecord != null)
-                    actualCartons = eggRecord.Details.Sum(d => d.CartonsCount);
-
-                cumulativeActual += actualCartons;
+                cumulativeActual += cartonsByDate.GetValueOrDefault(day.Date.Date);
                 cumulativeTarget += targetCartons;
             }
 

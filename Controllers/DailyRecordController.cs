@@ -109,6 +109,8 @@ namespace FarmManagement.API.Controllers
         [HttpPost]
         public async Task<ActionResult<DailyRecordDto>> CreateDailyRecord(DailyRecordCreateDto dto)
         {
+            await using var transaction = await _context.Database
+                .BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             var cycle = await _context.Cycles
                 .Include(c => c.DailyRecords)
                     .ThenInclude(d => d.FeedConsumptions)
@@ -297,6 +299,7 @@ namespace FarmManagement.API.Controllers
 
             _context.DailyRecords.Add(record);
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             var egyptDate = TimeZoneHelper.ToEgyptTime(record.Date);
 
@@ -358,7 +361,7 @@ namespace FarmManagement.API.Controllers
                 return BadRequest("عدد النافق لا يمكن أن يكون أقل من صفر.");
 
             await using var transaction =
-                await _context.Database.BeginTransactionAsync();
+                await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
             try
             {

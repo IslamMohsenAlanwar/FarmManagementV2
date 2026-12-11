@@ -28,7 +28,8 @@ namespace FarmManagement.API.Controllers
             {
         CashBoxCategory.Other,
         CashBoxCategory.Electricity,
-        CashBoxCategory.Water
+        CashBoxCategory.Water,
+        CashBoxCategory.Kitchen
     };
 
             var lastManualTransactionId = await _context.CashBoxTransactions
@@ -38,6 +39,7 @@ namespace FarmManagement.API.Controllers
                 .FirstOrDefaultAsync();
 
             var query = _context.CashBoxTransactions
+                .Where(t => t.Category != CashBoxCategory.OpeningBalance)
                 .OrderByDescending(t => t.Id);
 
             var totalCount = await query.CountAsync();
@@ -72,6 +74,32 @@ namespace FarmManagement.API.Controllers
             });
         }
 
+        [HttpPost("opening-balance")]
+        public async Task<IActionResult> AddOpeningBalance(CreateCashBoxOpeningBalanceDto dto)
+        {
+            if (dto.Amount is not decimal amount || amount < 0 || amount >= 1_000_000_000_000m ||
+                decimal.Round(amount, 2) != amount)
+                return BadRequest(new { message = "أدخل مبلغ غير سالب، بحد أقصى رقمين بعد العلامة العشرية." });
+
+            await using var transaction = await _context.Database
+                .BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+
+            if (await _context.CashBoxTransactions.AnyAsync(t => t.Category == CashBoxCategory.OpeningBalance))
+                return Conflict(new { message = "الرصيد الافتتاحي للخزنة متسجل بالفعل." });
+
+            _context.CashBoxTransactions.Add(new CashBoxTransaction
+            {
+                Category = CashBoxCategory.OpeningBalance,
+                Type = CashBoxType.Income,
+                Amount = amount,
+                Date = DateTime.Now,
+                Notes = "الرصيد النقدي عند بداية استخدام النظام"
+            });
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return NoContent();
+        }
+
         [HttpGet("report")]
         public async Task<IActionResult> GetReport(
             DateTime? from,
@@ -84,7 +112,13 @@ namespace FarmManagement.API.Controllers
             var startDate = from ?? DateTime.MinValue;
             var endDate = to ?? DateTime.MaxValue;
 
-            var baseQuery = _context.CashBoxTransactions
+            var initialCash = await _context.CashBoxTransactions
+                .Where(t => t.Category == CashBoxCategory.OpeningBalance)
+                .Select(t => (decimal?)t.Amount)
+                .FirstOrDefaultAsync();
+            var movementsQuery = _context.CashBoxTransactions
+                .Where(t => t.Category != CashBoxCategory.OpeningBalance);
+            var baseQuery = movementsQuery
                 .Where(t => t.Date >= startDate && t.Date <= endDate);
 
             // 🔹 فلترة بالـ Category
@@ -103,13 +137,15 @@ namespace FarmManagement.API.Controllers
                 .Take(MaxResultCount)
                 .ToListAsync();
 
-            var openingBalance = await _context.CashBoxTransactions
+            var openingBalance = await movementsQuery
                 .Where(t => t.Date < startDate)
                 .Where(t => !category.HasValue || t.Category == category)
                 .Where(t => !type.HasValue || t.Type == type)
                 .SumAsync(t =>
                     t.Type == CashBoxType.Income ? t.Amount : -t.Amount
                 );
+            if (!category.HasValue && !type.HasValue)
+                openingBalance += initialCash ?? 0;
 
             var totalIncome = await baseQuery
                 .Where(t => t.Type == CashBoxType.Income)
@@ -123,6 +159,7 @@ namespace FarmManagement.API.Controllers
 
             return Ok(new
             {
+                hasInitialCashBalance = initialCash.HasValue,
                 openingBalance,
                 totalIncome,
                 totalExpense,
@@ -166,7 +203,8 @@ namespace FarmManagement.API.Controllers
             {
         CashBoxCategory.Other,
         CashBoxCategory.Electricity,
-        CashBoxCategory.Water
+        CashBoxCategory.Water,
+        CashBoxCategory.Kitchen
     };
 
             if (!allowedCategories.Contains(dto.Category))
@@ -267,7 +305,8 @@ namespace FarmManagement.API.Controllers
             {
         CashBoxCategory.Other,
         CashBoxCategory.Electricity,
-        CashBoxCategory.Water
+        CashBoxCategory.Water,
+        CashBoxCategory.Kitchen
     };
 
             // السماح بحذف الحركات المضافة يدويًا فقط

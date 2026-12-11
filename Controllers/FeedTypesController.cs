@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FarmManagement.API.Data;
-using FarmManagement.API.Models;
 
 namespace FarmManagement.API.Controllers
 {
@@ -17,7 +16,6 @@ namespace FarmManagement.API.Controllers
         }
 
         // GET: api/FeedTypes
-        [HttpGet]
         [HttpGet]
         public async Task<ActionResult> GetFeedTypes(
     int SkipCount = 0,
@@ -44,5 +42,6 @@ namespace FarmManagement.API.Controllers
                 FeedTypes = types
             });
         }
+
     }
 }

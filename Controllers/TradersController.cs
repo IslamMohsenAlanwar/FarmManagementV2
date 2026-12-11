@@ -255,31 +255,41 @@ namespace FarmManagement.API.Controllers
 
             // جلب الحركات من المخزن مع تفاصيل الأصناف
             var transactionsQuery = _context.WarehouseTransactions
-                .Include(t => t.Item)
-                .Include(t => t.Warehouse)
-                .Where(t => t.TraderId == traderId && t.TransactionType == "Purchase")
-                .OrderByDescending(t => t.Date);
+                .Where(t => t.TraderId == traderId && t.TransactionType == "Purchase");
 
-            var transactions = await transactionsQuery
+            var groups = transactionsQuery
+                .GroupBy(t => new { t.PurchaseLedgerId, LegacyId = t.PurchaseLedgerId == null ? t.Id : 0 })
+                .Select(g => new { g.Key.PurchaseLedgerId, g.Key.LegacyId, Date = g.Max(t => t.Date), LastId = g.Max(t => t.Id) });
+            var page = await groups.OrderByDescending(g => g.Date).ThenByDescending(g => g.LastId)
                 .Skip(SkipCount)
                 .Take(MaxResultCount)
                 .ToListAsync();
+            var ledgerIds = page.Where(g => g.PurchaseLedgerId.HasValue).Select(g => g.PurchaseLedgerId!.Value).ToList();
+            var legacyIds = page.Where(g => !g.PurchaseLedgerId.HasValue).Select(g => g.LegacyId).ToList();
+            var transactions = await transactionsQuery
+                .Where(t => t.PurchaseLedgerId.HasValue ? ledgerIds.Contains(t.PurchaseLedgerId.Value) : legacyIds.Contains(t.Id))
+                .Include(t => t.Item).Include(t => t.Warehouse).Include(t => t.PurchaseLedger)
+                .OrderBy(t => t.Id).ToListAsync();
 
-            // تجميع الأصناف حسب الفاتورة (TransactionId)
-            var invoices = transactions
-                .GroupBy(t => t.Id)
-                .Select(g => new SupplierInvoiceDto
+            var linesByInvoice = transactions.ToLookup(t =>
+                (t.PurchaseLedgerId, LegacyId: t.PurchaseLedgerId == null ? t.Id : 0));
+            var invoices = page.Select(invoice =>
                 {
-                    TransactionId = g.Key,
-                    Date = g.First().Date,
-                    WarehouseName = g.First().Warehouse.Name,
-                    PaidAmount = g.Sum(x => x.PaidAmount),
-                    Items = g.Select(x => new SupplierInvoiceItemDto
+                    var lines = linesByInvoice[(invoice.PurchaseLedgerId, invoice.LegacyId)].ToList();
+                    var first = lines.FirstOrDefault();
+                    return new SupplierInvoiceDto
                     {
-                        ItemName = x.Item.Name,
-                        Quantity = x.Quantity,
-                        PricePerUnit = x.PricePerKg
-                    }).ToList()
+                        TransactionId = invoice.LastId,
+                        Date = invoice.Date,
+                        WarehouseName = first?.Warehouse.Name ?? string.Empty,
+                        PaidAmount = first?.PurchaseLedger?.Credit ?? lines.Sum(x => x.PaidAmount),
+                        Items = lines.Select(x => new SupplierInvoiceItemDto
+                        {
+                            ItemName = x.Item.Name,
+                            Quantity = x.Quantity,
+                            PricePerUnit = x.PricePerKg
+                        }).ToList()
+                    };
                 })
                 .ToList();
 

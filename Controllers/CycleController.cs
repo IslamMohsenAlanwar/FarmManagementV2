@@ -221,6 +221,8 @@ namespace FarmManagement.API.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteCycle(int id)
         {
+            await using var transaction = await _context.Database
+                .BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             var cycle = await _context.Cycles.FindAsync(id);
             if (cycle == null)
                 return NotFound();
@@ -234,8 +236,13 @@ namespace FarmManagement.API.Controllers
             if (hasDailyRecords)
                 return BadRequest("لا يمكن حذف الدورة لأنها تحتوي على سجلات يومية.");
 
+            await _context.CashBoxTransactions.Where(t => t.ChickenSale != null && t.ChickenSale.CycleId == id)
+                .ExecuteUpdateAsync(update => update.SetProperty(t => t.ChickenSaleId, (int?)null));
+            await _context.CashBoxTransactions.Where(t => t.LitterSale != null && t.LitterSale.CycleId == id)
+                .ExecuteUpdateAsync(update => update.SetProperty(t => t.LitterSaleId, (int?)null));
             _context.Cycles.Remove(cycle);
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return NoContent();
         }

@@ -10,7 +10,7 @@ namespace FarmManagement.API.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
-    public class WarehouseController : ControllerBase
+    public partial class WarehouseController : ControllerBase
     {
         private readonly FarmDbContext _context;
 
@@ -92,6 +92,11 @@ namespace FarmManagement.API.Controllers
         [HttpPost("transaction")]
         public async Task<ActionResult> AddWarehouseTransaction(WarehouseTransactionCreateDto dto)
         {
+            var error = ValidatePurchase(dto);
+            if (error != null) return BadRequest(new { message = error });
+
+            await using var transaction = await _context.Database
+                .BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             var trader = await _context.Traders.FindAsync(dto.TraderId);
             if (trader == null || trader.Type != TraderType.مورد)
                 return BadRequest("يجب اختيار تاجر من نوع مورد.");
@@ -100,17 +105,20 @@ namespace FarmManagement.API.Controllers
             if (date.Date > DateTime.Today)
                 return BadRequest("لا يمكن اختيار تاريخ مستقبلي.");
 
-            await using var transaction = await _context.Database.BeginTransactionAsync();
+            if (!await _context.Warehouses.AnyAsync(w => w.Id == dto.WarehouseId) || !await HasValidPurchaseItems(dto))
+                return BadRequest(new { message = "اختار مخزن وأصناف توريد صحيحة." });
+
             try
             {
                 decimal totalInvoiceAmount = 0;
+                var ledgerEntry = new TraderLedger();
 
                 // =========================
                 // تحديث المخزن وتسجيل حركة كل صنف
                 // =========================
                 foreach (var itemDto in dto.Items)
                 {
-                    var totalPrice = itemDto.Quantity * itemDto.PricePerKg;
+                    var totalPrice = PurchaseLineTotal(itemDto);
                     totalInvoiceAmount += totalPrice;
 
                     var warehouseTrans = new WarehouseTransaction
@@ -122,7 +130,8 @@ namespace FarmManagement.API.Controllers
                         PricePerKg = itemDto.PricePerKg,
                         TotalPrice = totalPrice,
                         Date = date,
-                        TransactionType = "Purchase"
+                        TransactionType = "Purchase",
+                        PurchaseLedger = ledgerEntry
                     };
                     _context.WarehouseTransactions.Add(warehouseTrans);
 
@@ -160,7 +169,8 @@ namespace FarmManagement.API.Controllers
                         Amount = dto.PaidAmount,
                         Notes = $"دفع لـ {trader.Name}",
                         TraderId = trader.Id,
-                        WarehouseId = dto.WarehouseId
+                        WarehouseId = dto.WarehouseId,
+                        PurchaseLedger = ledgerEntry
                     };
                     _context.CashBoxTransactions.Add(cashBoxEntry);
                 }
@@ -178,15 +188,12 @@ namespace FarmManagement.API.Controllers
 
                 trader.Balance = newBalance;
 
-                var ledgerEntry = new TraderLedger
-                {
-                    TraderId = trader.Id,
-                    Date = date,
-                    Debit = totalInvoiceAmount,
-                    Credit = dto.PaidAmount,
-                    Balance = newBalance,
-                    Notes = $"فاتورة توريد للمخزن الرئيسي"
-                };
+                ledgerEntry.TraderId = trader.Id;
+                ledgerEntry.Date = date;
+                ledgerEntry.Debit = totalInvoiceAmount;
+                ledgerEntry.Credit = dto.PaidAmount;
+                ledgerEntry.Balance = newBalance;
+                ledgerEntry.Notes = PurchaseLedgerNote;
                 _context.TraderLedgers.Add(ledgerEntry);
 
                 await _context.SaveChangesAsync();

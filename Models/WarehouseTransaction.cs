@@ -30,5 +30,7 @@ namespace FarmManagement.API.Models
         public int? EggSaleId { get; set; }
         public EggSale? EggSale { get; set; }
         public EggQualityType? EggQuality { get; set; }
+        public int? PurchaseLedgerId { get; set; }
+        public TraderLedger? PurchaseLedger { get; set; }
     }
 }

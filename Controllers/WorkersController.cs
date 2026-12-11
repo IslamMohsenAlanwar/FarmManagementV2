@@ -415,10 +415,79 @@ namespace FarmManagement.API.Controllers
             return Ok(advances);
         }
 
+        [HttpGet("{workerId:int}/deductions")]
+        public async Task<IActionResult> GetDeductions(int workerId, int skipCount = 0, int maxResultCount = 7)
+        {
+            var workerName = await _context.Workers.Where(w => w.Id == workerId)
+                .Select(w => w.Name).FirstOrDefaultAsync();
+            if (workerName == null)
+                return NotFound(new { message = "الموظف غير موجود." });
+
+            var query = _context.WorkerDeductions.Where(d => d.WorkerId == workerId);
+            var totalCount = await query.CountAsync();
+            var items = await query.OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
+                .Skip(Math.Max(0, skipCount)).Take(Math.Clamp(maxResultCount, 1, 100))
+                .Select(d => new { d.Id, d.Type, d.Date, d.Month, d.Year, d.Amount, d.Notes, Applied = d.SalaryId != null })
+                .ToListAsync();
+
+            return Ok(new { workerName, totalCount, items });
+        }
+
+        [HttpPost("{workerId:int}/deductions")]
+        public async Task<IActionResult> AddDeduction(int workerId, CreateWorkerDeductionDto dto)
+        {
+            if (dto.Type is not (WorkerDeductionType.Absence or WorkerDeductionType.Penalty))
+                return BadRequest(new { message = "اختار غياب أو جزاء." });
+
+            if (dto.Date == default ||
+                dto.Amount <= 0 || dto.Amount >= 10_000_000_000m ||
+                decimal.Round(dto.Amount, 2) != dto.Amount)
+            {
+                return BadRequest(new { message = "أدخل تاريخ صحيح وقيمة خصم موجبة بحد أقصى رقمين بعد العلامة العشرية." });
+            }
+
+            await using var transaction = await _context.Database
+                .BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+
+            var worker = await _context.Workers.FindAsync(workerId);
+            if (worker == null)
+                return NotFound(new { message = "الموظف غير موجود." });
+
+            if (await _context.Salaries.AnyAsync(s => s.WorkerId == workerId &&
+                s.Month == dto.Month && s.Year == dto.Year))
+            {
+                return Conflict(new { message = "مرتب الشهر ده اتصرف بالفعل. اختار شهر لسه مرتبه ما اتصرفش." });
+            }
+
+            var existingDeductions = await _context.WorkerDeductions
+                .Where(d => d.WorkerId == workerId && d.Month == dto.Month && d.Year == dto.Year)
+                .SumAsync(d => d.Amount);
+            if (existingDeductions + dto.Amount > worker.Salary)
+                return BadRequest(new { message = "إجمالي جزاءات الشهر أكبر من الراتب الأساسي للموظف." });
+
+            _context.WorkerDeductions.Add(new WorkerDeduction
+            {
+                WorkerId = workerId,
+                Type = dto.Type,
+                Date = dto.Date,
+                Month = dto.Month,
+                Year = dto.Year,
+                Amount = dto.Amount,
+                Notes = dto.Notes?.Trim()
+            });
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return NoContent();
+        }
+
         [HttpPost("salary")]
         public async Task<IActionResult> PayMonthlySalary([FromBody] CreateSalaryDto dto)
         {
-            await using var transaction = await _context.Database.BeginTransactionAsync();
+            if (dto.Month is < 1 or > 12 || dto.Year is < 1 or > 9999)
+                return BadRequest("اختار شهر وسنة صحيحين.");
+
+            await using var transaction = await _context.Database
+                .BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
             try
             {
@@ -442,9 +511,15 @@ namespace FarmManagement.API.Controllers
                     .Select(a => a.CumulativeAmount)
                     .FirstOrDefaultAsync();
 
+                var deductions = await _context.WorkerDeductions
+                    .Where(d => d.WorkerId == worker.Id && d.Month == dto.Month &&
+                        d.Year == dto.Year && d.SalaryId == null)
+                    .ToListAsync();
+                var totalDeductions = deductions.Sum(d => d.Amount);
                 var baseSalary = worker.Salary;
-                var netSalary = baseSalary - totalAdvances;
-                if (netSalary < 0) netSalary = 0;
+                var netSalary = Math.Max(0, baseSalary - totalAdvances) - totalDeductions;
+                if (netSalary < 0)
+                    return BadRequest("الراتب المتاح بعد خصم السلف أقل من إجمالي جزاءات الشهر.");
 
                 var salary = new Salary
                 {
@@ -458,6 +533,8 @@ namespace FarmManagement.API.Controllers
                 };
 
                 _context.Salaries.Add(salary);
+                foreach (var deduction in deductions)
+                    deduction.Salary = salary;
 
                 // تسجيل مصروف في الخزنة
                 var cashBoxEntry = new CashBoxTransaction
@@ -492,6 +569,7 @@ namespace FarmManagement.API.Controllers
                     message = "تم صرف الراتب بنجاح",
                     baseSalary,
                     totalAdvances,
+                    totalDeductions,
                     netSalary
                 });
             }

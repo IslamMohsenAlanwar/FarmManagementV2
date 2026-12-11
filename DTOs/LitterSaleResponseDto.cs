@@ -3,6 +3,7 @@ namespace FarmManagement.API.DTOs
     public class LitterSaleResponseDto
     {
         public int Id { get; set; }
+        public bool CanEdit { get; set; }
 
         public string TraderName { get; set; } = string.Empty;
 

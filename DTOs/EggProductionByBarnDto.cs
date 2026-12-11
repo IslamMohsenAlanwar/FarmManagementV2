@@ -4,6 +4,8 @@ namespace FarmManagement.API.DTOs
 {
     public class EggProductionByBarnDto
     {
+        public int RecordId { get; set; }
+        public bool CanEdit { get; set; }
         public string BarnName { get; set; } = string.Empty;
         public string CycleName { get; set; } = string.Empty;
         public int CycleId { get; set; }

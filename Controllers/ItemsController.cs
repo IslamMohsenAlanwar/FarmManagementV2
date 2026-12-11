@@ -143,6 +143,14 @@ namespace FarmManagement.API.Controllers
                 });
             }
 
+            var usedInFeedRecipe = await _context.Set<FeedTypeIngredient>().AnyAsync(i => i.ItemId == id);
+            if (usedInFeedRecipe)
+                return BadRequest(new
+                {
+                    message = "لا يمكن حذف هذا الصنف لأنه مستخدم في بيان مكونات نوع علف.",
+                    canDelete = false
+                });
+
             _context.Items.Remove(item);
             await _context.SaveChangesAsync();
 

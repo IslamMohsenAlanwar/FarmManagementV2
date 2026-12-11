@@ -22,5 +22,13 @@ public class CashBoxTransaction
     public Worker? Worker { get; set; }
 
     public int? WarehouseId { get; set; }
+    public int? EggSaleId { get; set; }
+    public EggSale? EggSale { get; set; }
+    public int? ChickenSaleId { get; set; }
+    public ChickenSale? ChickenSale { get; set; }
+    public int? LitterSaleId { get; set; }
+    public LitterSale? LitterSale { get; set; }
+    public int? PurchaseLedgerId { get; set; }
+    public TraderLedger? PurchaseLedger { get; set; }
 }
 }

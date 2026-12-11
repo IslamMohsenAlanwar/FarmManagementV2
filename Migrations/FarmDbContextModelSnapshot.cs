@@ -246,11 +246,23 @@ namespace FarmManagement.API.Migrations
                     b.Property<int>("Category")
                         .HasColumnType("int");
 
+                    b.Property<int?>("ChickenSaleId")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("Date")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("EggSaleId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("LitterSaleId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Notes")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("PurchaseLedgerId")
+                        .HasColumnType("int");
 
                     b.Property<int?>("TraderId")
                         .HasColumnType("int");
@@ -265,6 +277,22 @@ namespace FarmManagement.API.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ChickenSaleId")
+                        .IsUnique()
+                        .HasFilter("[ChickenSaleId] IS NOT NULL");
+
+                    b.HasIndex("EggSaleId")
+                        .IsUnique()
+                        .HasFilter("[EggSaleId] IS NOT NULL");
+
+                    b.HasIndex("LitterSaleId")
+                        .IsUnique()
+                        .HasFilter("[LitterSaleId] IS NOT NULL");
+
+                    b.HasIndex("PurchaseLedgerId")
+                        .IsUnique()
+                        .HasFilter("[PurchaseLedgerId] IS NOT NULL");
 
                     b.HasIndex("TraderId");
 
@@ -852,9 +880,31 @@ namespace FarmManagement.API.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("RecipeWeightKg")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.ToTable("FeedTypes");
+                });
+
+            modelBuilder.Entity("FarmManagement.API.Models.FeedTypeIngredient", b =>
+                {
+                    b.Property<int>("FeedTypeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("QuantityKg")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.HasKey("FeedTypeId", "ItemId");
+
+                    b.HasIndex("ItemId");
+
+                    b.ToTable("FeedTypeIngredient");
                 });
 
             modelBuilder.Entity("FarmManagement.API.Models.Item", b =>
@@ -1247,6 +1297,9 @@ namespace FarmManagement.API.Migrations
                         .HasPrecision(18, 6)
                         .HasColumnType("decimal(18,6)");
 
+                    b.Property<int?>("PurchaseLedgerId")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("Quantity")
                         .HasPrecision(18, 6)
                         .HasColumnType("decimal(18,6)");
@@ -1270,6 +1323,8 @@ namespace FarmManagement.API.Migrations
                     b.HasIndex("EggSaleId");
 
                     b.HasIndex("ItemId");
+
+                    b.HasIndex("PurchaseLedgerId");
 
                     b.HasIndex("TraderId");
 
@@ -1308,6 +1363,49 @@ namespace FarmManagement.API.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Workers");
+                });
+
+            modelBuilder.Entity("FarmManagement.API.Models.WorkerDeduction", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int?>("SalaryId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WorkerId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SalaryId");
+
+                    b.HasIndex("WorkerId", "Year", "Month");
+
+                    b.ToTable("WorkerDeductions");
                 });
 
             modelBuilder.Entity("FarmManagement.API.Models.Advance", b =>
@@ -1383,6 +1481,26 @@ namespace FarmManagement.API.Migrations
 
             modelBuilder.Entity("FarmManagement.API.Models.CashBoxTransaction", b =>
                 {
+                    b.HasOne("FarmManagement.API.Models.ChickenSale", "ChickenSale")
+                        .WithOne()
+                        .HasForeignKey("FarmManagement.API.Models.CashBoxTransaction", "ChickenSaleId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("FarmManagement.API.Models.EggSale", "EggSale")
+                        .WithOne()
+                        .HasForeignKey("FarmManagement.API.Models.CashBoxTransaction", "EggSaleId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("FarmManagement.API.Models.LitterSale", "LitterSale")
+                        .WithOne()
+                        .HasForeignKey("FarmManagement.API.Models.CashBoxTransaction", "LitterSaleId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("FarmManagement.API.Models.TraderLedger", "PurchaseLedger")
+                        .WithOne()
+                        .HasForeignKey("FarmManagement.API.Models.CashBoxTransaction", "PurchaseLedgerId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("FarmManagement.API.Models.Trader", "Trader")
                         .WithMany()
                         .HasForeignKey("TraderId");
@@ -1390,6 +1508,14 @@ namespace FarmManagement.API.Migrations
                     b.HasOne("FarmManagement.API.Models.Worker", "Worker")
                         .WithMany()
                         .HasForeignKey("WorkerId");
+
+                    b.Navigation("ChickenSale");
+
+                    b.Navigation("EggSale");
+
+                    b.Navigation("LitterSale");
+
+                    b.Navigation("PurchaseLedger");
 
                     b.Navigation("Trader");
 
@@ -1644,6 +1770,23 @@ namespace FarmManagement.API.Migrations
                     b.Navigation("Item");
                 });
 
+            modelBuilder.Entity("FarmManagement.API.Models.FeedTypeIngredient", b =>
+                {
+                    b.HasOne("FarmManagement.API.Models.FeedType", null)
+                        .WithMany("Ingredients")
+                        .HasForeignKey("FeedTypeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FarmManagement.API.Models.Item", "Item")
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+                });
+
             modelBuilder.Entity("FarmManagement.API.Models.LitterSale", b =>
                 {
                     b.HasOne("FarmManagement.API.Models.Cycle", "Cycle")
@@ -1763,6 +1906,11 @@ namespace FarmManagement.API.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("FarmManagement.API.Models.TraderLedger", "PurchaseLedger")
+                        .WithMany()
+                        .HasForeignKey("PurchaseLedgerId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("FarmManagement.API.Models.Trader", "Trader")
                         .WithMany("Transactions")
                         .HasForeignKey("TraderId")
@@ -1778,9 +1926,29 @@ namespace FarmManagement.API.Migrations
 
                     b.Navigation("Item");
 
+                    b.Navigation("PurchaseLedger");
+
                     b.Navigation("Trader");
 
                     b.Navigation("Warehouse");
+                });
+
+            modelBuilder.Entity("FarmManagement.API.Models.WorkerDeduction", b =>
+                {
+                    b.HasOne("FarmManagement.API.Models.Salary", "Salary")
+                        .WithMany()
+                        .HasForeignKey("SalaryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmManagement.API.Models.Worker", "Worker")
+                        .WithMany()
+                        .HasForeignKey("WorkerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Salary");
+
+                    b.Navigation("Worker");
                 });
 
             modelBuilder.Entity("FarmManagement.API.Models.AssetWarehouse", b =>
@@ -1848,6 +2016,8 @@ namespace FarmManagement.API.Migrations
             modelBuilder.Entity("FarmManagement.API.Models.FeedType", b =>
                 {
                     b.Navigation("FeedMixes");
+
+                    b.Navigation("Ingredients");
                 });
 
             modelBuilder.Entity("FarmManagement.API.Models.Item", b =>
