@@ -1,0 +1,9 @@
+[Unit]
+Description=Deploy Farm production from GitHub
+After=network-online.target nginx.service mssql-server.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/farm-deploy
+TimeoutStartSec=20min

@@ -121,7 +121,10 @@ using (var scope = app.Services.CreateScope())
     var context =
         scope.ServiceProvider.GetRequiredService<FarmDbContext>();
 
-    await SeedData.Initialize(context);
+    var ownerPassword = app.Environment.IsDevelopment()
+        ? app.Configuration["Seed:OwnerPassword"] ?? "12345678"
+        : app.Configuration["Seed:OwnerPassword"];
+    await SeedData.Initialize(context, ownerPassword);
 }
 
 // =====================================================

@@ -7,7 +7,7 @@ namespace FarmManagement.API
 {
     public static class SeedData
     {
-        public static async Task Initialize(FarmDbContext context)
+        public static async Task Initialize(FarmDbContext context, string? ownerPassword)
         {
             // ===== Apply Migrations =====
             await context.Database.MigrateAsync();
@@ -15,12 +15,13 @@ namespace FarmManagement.API
             // =====================================================
             // ===================== OWNER =========================
             // =====================================================
-            if (!await context.AppUsers.AnyAsync(u => u.UserType == UserType.Owner))
+            if (!string.IsNullOrWhiteSpace(ownerPassword) &&
+                !await context.AppUsers.AnyAsync(u => u.UserType == UserType.Owner))
             {
                 var owner = new AppUser
                 {
                     Username = "owner",
-                    PasswordHash = BCrypt.Net.BCrypt.HashPassword("12345678"),
+                    PasswordHash = BCrypt.Net.BCrypt.HashPassword(ownerPassword),
                     UserType = UserType.Owner
                 };
 
